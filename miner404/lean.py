@@ -15,8 +15,9 @@ LOW, TOP, THIN = 0.2, 0.5, 0.25
 ANGLES = (15, 22, 30)
 TALL = 0.65
 TALL_ANGLE = 8
-LOOKS_DOWN = 20
+LOOKS_DOWN = 15
 LOOKS_DOWN_MAX = 45
+ROUND = 0.8
 LARGE_PHOTO = (1328, 1328)
 BAKE = "__bake404(THREE, root);"
 _SIZE = "const __low = new THREE.Box3().setFromObject(root, true).getSize(new THREE.Vector3());"
@@ -117,6 +118,24 @@ def _check_png(data: bytes) -> None:
     raise ValueError("incomplete render")
 
 
+def never_low(sheet: bytes) -> bool:
+    """The outline is far from the range of heights in which an angle has to be chosen."""
+    _check_png(sheet)
+    with Image.open(io.BytesIO(sheet)) as image:
+        if image.size != (512, 256):
+            return False
+        pair = np.asarray(_visible(image))
+    high, across = [], []
+    for i in range(2):
+        ys, xs = np.nonzero((pair[:, i * 256:(i + 1) * 256] < 245).any(-1))
+        if ys.size == 0 or ys.size == 256 * 256:
+            return False
+        high.append(int(ys.max() - ys.min() + 1))
+        across.append(int(xs.max() - xs.min() + 1))
+    ratio = max(high) / max(across)
+    return ratio >= TOP + 0.08 or ratio <= LOW - 0.04
+
+
 def angles(sheet: bytes) -> tuple[int, ...]:
     _check_png(sheet)
     with Image.open(io.BytesIO(sheet)) as image:
@@ -141,6 +160,20 @@ def angles(sheet: bytes) -> tuple[int, ...]:
     if narrow < THIN * wide or not LOW <= ratio < TOP:
         return ()
     return ANGLES
+
+
+def compact(sheet: bytes) -> bool:
+    """Whether the outline seen from straight above is about as long as it is wide, whichever way the object is turned."""
+    _check_png(sheet)
+    with Image.open(io.BytesIO(sheet)) as image:
+        if image.size != (512, 256):
+            return False
+        tile = np.asarray(image.convert("RGB")).astype(int)[:, :256]
+    ys, xs = np.nonzero(np.abs(tile - tile[0, 0]).max(-1) > 16)
+    if ys.size < 64:
+        return False
+    short, long = np.linalg.eigvalsh(np.cov(np.stack([xs, ys]).astype(float)))
+    return bool(long > 0 and short >= ROUND * ROUND * long)
 
 
 def order(source: str, options: tuple[int, ...]) -> list[int]:
