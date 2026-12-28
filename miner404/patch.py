@@ -66,35 +66,71 @@ def numbered(code: str) -> str:
     return "\n".join(f"{number}|{line}" for number, line in enumerate(code.split("\n"), 1))
 
 
-def _locate(lines: list[str], number: int, start: str) -> int | None:
-    """Index of the line the edit means: the one with its number, else the nearest one close by that starts as quoted."""
-    want = _NUMBER.sub("", start).strip()
+def _starting(lines: list[str], number: int, want: str) -> list[int]:
     if not want:
-        return number - 1 if 1 <= number <= len(lines) and not lines[number - 1].strip() else None
+        return [number - 1] if 1 <= number <= len(lines) and not lines[number - 1].strip() else []
     for step in range(NEAR + 1):
         hits = [i for i in {number - 1 - step, number - 1 + step} if 0 <= i < len(lines) and lines[i].strip().startswith(want)]
         if hits:
-            return hits[0] if len(hits) == 1 else None
-    return None
+            return hits
+    return []
+
+
+def _unquoted(text: str) -> str:
+    inside = text[1:-1] if len(text) > 1 and text[0] == text[-1] and text[0] in "\"'`" else text
+    return _NUMBER.sub("", inside).strip()
+
+
+def _locate(lines: list[str], number: int, start: str) -> int | None:
+    want = _NUMBER.sub("", start).strip()
+    hits = _starting(lines, number, want) or (_starting(lines, number, _unquoted(want)) if _unquoted(want) != want else [])
+    return hits[0] if len(hits) == 1 else None
+
+
+def _span(lines: list[str], first: str, last: str, quoted: str) -> tuple[int, int] | None:
+    quotes = quoted.rstrip("\n").split("\n")
+    start = _locate(lines, int(first), quotes[0])
+    stop = start if not last or last == first else _locate(lines, int(last), quotes[-1]) if len(quotes) > 1 else None
+    return (start, stop) if start is not None and stop is not None and stop >= start else None
 
 
 def finished_lines(reply: str) -> int:
-    """How many complete line edits a reply holds, also when it stops in the middle of the next one."""
     return len(_RANGE.findall(reply or ""))
 
 
-def _plain(text: str) -> str:
-    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-    return re.sub(r"//[^\n]*|'(?:[^'\\\n]|\\.)*'|\"(?:[^\"\\\n]|\\.)*\"|`(?:[^`\\]|\\.)*`", "", text)
+def apply_lines(code: str, reply: str, extract_full, keep=None) -> PatchResult:
+    found = _RANGE.findall(reply or "")
+    if not found:
+        return apply(code, reply, extract_full)
+    lines, result, spans = code.split("\n"), PatchResult(code=None), []
+    for number, (first, last, quoted, replacement) in enumerate(found):
+        if keep is not None and number not in keep:
+            continue
+        span = _span(lines, first, last, quoted)
+        if span is None:
+            result.skipped.append(f"lines {first}-{last or first} do not match")
+        elif any(span[0] <= b and a <= span[1] for a, b, _ in spans):
+            result.skipped.append(f"lines {first}-{last or first} overlap another edit")
+        else:
+            new = replacement[:-1].split("\n") if replacement.strip() else []
+            if new and all(_NUMBER.match(line) for line in new if line.strip()):
+                new = [_NUMBER.sub("", line, count=1) for line in new]
+            spans.append((*span, new))
+    for start, stop, new in sorted(spans, key=lambda span: span[0], reverse=True):
+        lines[start:stop + 1] = new
+    result.applied = len(spans)
+    if spans:
+        result.code = "\n".join(lines)
+    return result
 
 
 def _balance(text: str) -> tuple[int, ...]:
-    text = _plain(text)
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    text = re.sub(r"//[^\n]*|'(?:[^'\\\n]|\\.)*'|\"(?:[^\"\\\n]|\\.)*\"|`(?:[^`\\]|\\.)*`", "", text)
     return tuple(text.count(a) - text.count(b) for a, b in ("{}", "()", "[]"))
 
 
 def suspects(code: str, reply: str, keep, source: str, errors: str) -> set[int]:
-    """Edits of `keep` the error points at: they hold the reported line, or they open and close other brackets than the lines they replace."""
     found, lines, rows = _RANGE.findall(reply or ""), code.split("\n"), source.split("\n")
     wanted = {int(a or b) for a, b in re.findall(r"\((\d+):\d+\)|at line (\d+)", errors)}
     texts = {rows[n - 1].strip() for n in wanted if 0 < n <= len(rows)} - {"", "}", "{", ");", "});", "};"}
@@ -106,16 +142,13 @@ def suspects(code: str, reply: str, keep, source: str, errors: str) -> set[int]:
     odd = set()
     for i in keep:
         first, last, quoted, new = found[i]
-        quotes = quoted.rstrip("\n").split("\n")
-        start = _locate(lines, int(first), quotes[0])
-        stop = start if not last or last == first else _locate(lines, int(last), quotes[-1]) if len(quotes) > 1 else None
-        if start is not None and stop is not None and stop >= start and _balance("\n".join(lines[start:stop + 1])) != _balance(new):
+        span = _span(lines, first, last, quoted)
+        if span is not None and _balance("\n".join(lines[span[0]:span[1] + 1])) != _balance(new):
             odd.add(i)
     return odd or held
 
 
 def _functions(code: str) -> list[tuple[int, int]]:
-    """Line ranges (0-based, inclusive) of the functions inside the module's outer one, by counting braces."""
     text = re.sub(r"'(?:[^'\\\n]|\\.)*'|\"(?:[^\"\\\n]|\\.)*\"|//[^\n]*", lambda m: " " * len(m.group(0)), code)
     ranges, stack, line = [], [], 0
     for at, char in enumerate(text):
@@ -132,7 +165,6 @@ def _functions(code: str) -> list[tuple[int, int]]:
 
 
 def same_part(code: str, reply: str, dropped: set[int]) -> set[int]:
-    """The edits that belong with the dropped ones: those inside the same function of the module."""
     found, lines = _RANGE.findall(reply or ""), code.split("\n")
     starts = [_locate(lines, int(first), quoted.rstrip("\n").split("\n")[0]) for first, _, quoted, _ in found]
     ranges, out = _functions(code), set(dropped)
@@ -142,32 +174,3 @@ def same_part(code: str, reply: str, dropped: set[int]) -> set[int]:
             low, high = max(around, key=lambda r: r[1] - r[0])
             out |= {k for k, at in enumerate(starts) if at is not None and low <= at <= high}
     return out
-
-
-def apply_lines(code: str, reply: str, extract_full, keep=None) -> PatchResult:
-    """Edits given as line ranges of `code`. All numbers refer to `code` as it was sent. A reply without any goes to apply."""
-    found = _RANGE.findall(reply or "")
-    if not found:
-        return apply(code, reply, extract_full)
-    lines, result, spans = code.split("\n"), PatchResult(code=None), []
-    for number, (first, last, quoted, replacement) in enumerate(found):
-        if keep is not None and number not in keep:
-            continue
-        quotes = quoted.rstrip("\n").split("\n")
-        start = _locate(lines, int(first), quotes[0])
-        stop = start if not last or last == first else _locate(lines, int(last), quotes[-1]) if len(quotes) > 1 else None
-        if start is None or stop is None or stop < start:
-            result.skipped.append(f"lines {first}-{last or first} do not match")
-        elif any(start <= b and a <= stop for a, b, _ in spans):
-            result.skipped.append(f"lines {first}-{last or first} overlap another edit")
-        else:
-            new = replacement[:-1].split("\n") if replacement.strip() else []
-            if new and all(_NUMBER.match(line) for line in new if line.strip()):
-                new = [_NUMBER.sub("", line, count=1) for line in new]
-            spans.append((start, stop, new))
-    for start, stop, new in sorted(spans, key=lambda span: span[0], reverse=True):
-        lines[start:stop + 1] = new
-    result.applied = len(spans)
-    if spans:
-        result.code = "\n".join(lines)
-    return result

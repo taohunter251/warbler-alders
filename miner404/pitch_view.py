@@ -12,7 +12,7 @@ def _unique(pairs):
 
 def choose(lean, reply, options, top):
     if (not options or len(options) != len(set(options))
-            or any(type(a) is not int or a not in lean.ANGLES for a in options)):
+            or any(type(a) is not int or a not in {*lean.LOW_ANGLES, *lean.MID_ANGLES, *lean.TALL_ANGLES} for a in options)):
         raise ValueError("invalid angle list")
     data = json.loads(reply, parse_float=Decimal, object_pairs_hook=_unique)
     labels = "ABCD"[:len(options)]

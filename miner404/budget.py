@@ -1,29 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 from __future__ import annotations
 
 import json
@@ -38,7 +12,7 @@ LONG_CONTEXT = PRICING["long_context_above_input_tokens"]
 FULL_LIMIT = 5_000_000
 LOW_BUDGET = CREDIT_LIMIT < FULL_LIMIT
 SAFETY = max(0.03, 90_000 / max(CREDIT_LIMIT, 90_000)) if LOW_BUDGET else 0.06
-HARD_ROOM = 0.01
+HARD_ROOM = 0.015
 TOKENS_PER_IMAGE = 1500
 CHARS_PER_TOKEN = 3.0
 
@@ -50,7 +24,7 @@ def call_credits(model: str, input_tokens: int, output_tokens: int) -> float:
             + output_tokens * weights["long_output_credits_per_token" if long else "output_credits_per_token"])
 
 
-RESERVE_OUTPUT = {("gpt-6-astra", 22000): 18500, ("gpt-6.2-sol", 44000): 30000, ("gpt-6.2-sol", 32768): 24000,
+RESERVE_OUTPUT = {("gpt-6-astra", 22000): 18500, ("gpt-6.2-astra", 44000): 24000, ("gpt-6.3-astra", 44000): 30000, ("gpt-6.2-sol", 44000): 30000, ("gpt-6.2-sol", 32768): 24000,
                   ("gpt-6.2-sol", 8192): 2048}
 
 
@@ -60,7 +34,6 @@ def worst_case(model: str, text_chars: int, images: int, max_output_tokens: int)
 
 
 def exact_case(model: str, text_chars: int, images: int, output_tokens: int) -> float:
-
     return call_credits(model, int(text_chars / CHARS_PER_TOKEN) + images * TOKENS_PER_IMAGE, output_tokens)
 
 
@@ -71,16 +44,14 @@ class Budget:
         self.credits = 0.0
         self._reserved_calls = 0
         self._reserved_credits = 0.0
-        self.safety = SAFETY
 
     def allows(self, estimates: list[float], keep_calls: int = 0, keep_credits: float = 0.0) -> bool:
         with self._lock:
             calls = self.calls + self._reserved_calls + len(estimates) + keep_calls
             credits = self.credits + self._reserved_credits + sum(estimates) + keep_credits
-            return calls <= CALL_LIMIT and credits <= CREDIT_LIMIT * (1 - self.safety)
+            return calls <= CALL_LIMIT and credits <= CREDIT_LIMIT * (1 - SAFETY)
 
     def allows_hard(self, estimates: Sequence[float], keep_calls: int = 0) -> bool:
-
         with self._lock:
             calls = self.calls + self._reserved_calls + len(estimates) + keep_calls
             credits = self.credits + self._reserved_credits + sum(estimates)
@@ -89,15 +60,13 @@ class Budget:
     def reserve(self, estimate: float) -> bool:
         with self._lock:
             if (self.calls + self._reserved_calls + 1 > CALL_LIMIT
-                    or self.credits + self._reserved_credits + estimate > CREDIT_LIMIT * (1 - self.safety)):
+                    or self.credits + self._reserved_credits + estimate > CREDIT_LIMIT * (1 - SAFETY)):
                 return False
             self._reserved_calls += 1
             self._reserved_credits += estimate
             return True
 
     def reserve_hard(self, estimate: float) -> bool:
-
-
         with self._lock:
             if (self.calls + self._reserved_calls + 1 > CALL_LIMIT
                     or self.credits + self._reserved_credits + estimate > CREDIT_LIMIT * (1 - HARD_ROOM)):
@@ -106,8 +75,12 @@ class Budget:
             self._reserved_credits += estimate
             return True
 
-    def settle(self, estimate: float, model: str, usage: object | None, unknown: float | None = None) -> None:
+    def release(self, estimate: float) -> None:
+        with self._lock:
+            self._reserved_calls -= 1
+            self._reserved_credits -= estimate
 
+    def settle(self, estimate: float, model: str, usage: object | None, unknown: float | None = None) -> None:
         if usage is not None:
             charged = call_credits(model, getattr(usage, "input_tokens", 0), getattr(usage, "output_tokens", 0))
         else:

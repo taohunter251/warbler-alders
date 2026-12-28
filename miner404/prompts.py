@@ -201,20 +201,37 @@ Module:
 {source}"""
 
 
+FIXED_VIEW_REPAIR = """This module makes its pattern, or some of its parts, follow the camera: its code reads the position or direction of
+the camera and uses it to turn, shift or place them, so they stay turned to the viewer from every side. That is not
+allowed. As on a real object, the pattern and the parts must stay fixed to the object while the camera moves around it.
+Edit only what this needs:
+- compute texture coordinates, noise and painted patterns only from the object's own position, normal and uv. Do not use
+  for them cameraPosition, rows or columns of viewMatrix or modelViewMatrix, angles of the view direction (atan, asin,
+  acos, sin or cos of it), or the view-space x and y of the surface point;
+- delete every onBeforeRender or onAfterRender callback that changes an offset, rotation, position, matrix or uniform;
+- keep ordinary shading: lights, highlights, Fresnel edges, and for glass or crystal the view ray of each pixel refracted
+  into the object to read a pattern that is fixed inside it;
+- fix the pattern where it is now seen from the front, with the camera on +Z, so the front view looks the same, and
+  continue it naturally over the sides and the back;
+- keep every other part, color, material and texture as it is.
+
+Reply format for this step only: first what followed the camera and how it is fixed to the object now (at most 6 short
+bullets, no code), then edits to the module, not a new module, as one or more blocks:
+<<<<<<< SEARCH
+(lines copied exactly from the module)
+=======
+(the lines that replace them)
+>>>>>>> REPLACE
+Copy the SEARCH lines character for character, with their indentation, and take enough of them that they occur only
+once in the module. Blocks are applied one after another. An empty replacement deletes the lines.
+
+Module:
+{source}"""
+
+
 def speed_repair(loops: list[tuple[str | None, int]], source: str) -> str:
     lines = [f"- the loop in {name or 'the main function'}: about {pixels:,} pixel passes" for name, pixels in loops]
     return SPEED_REPAIR.format(loops="\n".join(lines) if lines else "- (see the texture functions)", source=source)
-
-
-VERTEX_NOTE = """
-
-Vertex budget: a version of this module was rejected for {count:,} vertices. The limit is {limit:,} for the whole module,
-and the current module is close to it. Stay below {goal:,}: where you add geometry, take as many vertices away elsewhere by
-lowering segment counts, first in hidden, tiny or needlessly dense parts. Do not drop or flatten a visible part for this."""
-
-
-def vertex_note(count: int, limit: int, goal: int) -> str:
-    return VERTEX_NOTE.format(count=count, limit=limit, goal=goal)
 
 
 def vertex_repair(count: int, limit: int, goal: int, source: str) -> str:
@@ -309,6 +326,21 @@ line just before it in SEARCH and repeat that line at the top of the replacement
 (for example the whole pose or the overall proportions), return the complete module in exactly one ```javascript fenced
 code block instead of blocks.''')
 assert REWRITE_PATCH != REWRITE
+_SEARCH_FORMAT = REWRITE_PATCH[REWRITE_PATCH.index("<<<<<<< SEARCH"):REWRITE_PATCH.index("If most of the module has to change")]
+_LINES_FORMAT = """<<<<<<< LINES 120-134
+(how line 120 starts, at most 30 characters)
+(how line 134 starts, at most 30 characters)
+=======
+(the lines that replace lines 120 to 134)
+>>>>>>> REPLACE
+Every line of the current module below starts with its number and a bar. The numbers are not part of the code: leave them
+out of the replacement lines. Both numbers are included in the range, and they always mean the module as printed here,
+whatever the other blocks do. For a single line write LINES 120 and one quoted start. Ranges must not overlap. Do not
+copy the old lines beyond the quoted starts. An empty replacement deletes the lines. To add code after line 120, replace
+line 120 with itself followed by the new lines. Keep the ranges tight: one block for each place that changes.
+"""
+REWRITE_LINES = REWRITE_PATCH.replace(_SEARCH_FORMAT, _LINES_FORMAT, 1)
+assert REWRITE_LINES != REWRITE_PATCH and "SEARCH" not in REWRITE_LINES
 _RETURN_ONLY = "Return only the JavaScript module: no Markdown fences, no explanation."
 _EDIT_STEP = ("In this step you EDIT an existing module: reply in the format the user message asks for (a short list of "
               "differences, then SEARCH/REPLACE edit blocks against the current module), not with a new module.")
@@ -372,6 +404,9 @@ JUDGE_USER = ("You see two 3D models rendered from {angle_desc}.\nThe reference 
 GATE_NOTES = ("\n\nAfter the last rewrite, a strict judge compared two versions with the target from the judge's front "
               "cameras and wrote these notes. Read what they say about the current module, and fix every problem of it "
               "that the target confirms:\n{notes}")
+CLAY_VIEWS = ("The same four close-ups again with every material replaced by one matte grey clay, so only the 3D form "
+              "shows. Use them to check the form against the photo: the outline, the profile and thickness of each part, "
+              "rims, folds and edges, and where surfaces turn or meet.")
 DRAFT_REVIEW = ("\n\nA reviewer compared the current module's renders with the target and listed what differs, the "
                 "most important first. Fix every one of these that the target confirms:\n{notes}")
 DRAFT_REVIEW_USER = ("TARGET is the reference image. The CANDIDATE has FRONT VIEWS (close-ups from 30 degrees left, 30 degrees "
@@ -413,6 +448,22 @@ _GRID_ITEM_DARK = """5. The grid: every part must stay recognizable and keep its
 """
 
 
+QUARTERS_NOTE = ("The same target object enlarged in four overlapping quarters, in this order: top left, top right, bottom left, "
+                 "bottom right. They show its small details larger than the photo above.")
+QUARTERS_FOCUS = " Read the small details from the four enlarged quarters of the target."
+SECOND_ATTEMPT = """The images above are the target, then your first attempt at it, rendered close up from the judge's four front cameras in
+this order: 30 degrees left, 30 degrees right, from slightly below, from above. The last image is the judge's second-stage
+grid: views around the object on gray.
+
+Write the module again from scratch. The code of the first attempt is left out on purpose: do not guess or repeat it, design
+the object anew from the target and use the renders only to learn what worked and what did not, and how shapes, colors and
+materials come out in this light. What already matches the target must match at least as well in the new module; what differs
+must be right this time: the pose first, then the overall width : height : depth, the size and position of every part, the
+signature details a viewer would name first, the colors and materials.{focus}
+
+Reply with exactly one ```javascript fenced code block with the complete module."""
+
+
 def rewrite_template(kind: str, keep_dark: bool) -> str:
     text = {"full": REWRITE, "patch": REWRITE_PATCH, "lines": REWRITE_LINES}[kind]
     return text.replace(_GRID_ITEM, _GRID_ITEM_DARK, 1) if keep_dark else text
@@ -420,6 +471,10 @@ def rewrite_template(kind: str, keep_dark: bool) -> str:
 
 def patch_instructions(instructions: str) -> str:
     return instructions.replace(_RETURN_ONLY, _EDIT_STEP, 1)
+
+
+def lines_instructions(instructions: str) -> str:
+    return patch_instructions(instructions).replace("SEARCH/REPLACE edit blocks", "LINES/REPLACE edit blocks")
 
 
 TR_SYSTEM = "You read the visible text on a product photo exactly. Reply with JSON only."
@@ -454,6 +509,18 @@ def tr_schema() -> dict:
     return {"format": {"type": "json_schema", "name": "visible_text", "strict": True, "schema": {
         "type": "object", "additionalProperties": False, "required": ["texts"],
         "properties": {"texts": {"type": "array", "items": item}}}}}
+
+
+TR_KIND = (" Also say what the main object is: \"soft_or_organic\" for plush toys, fabric, clothing, cushions, pillows, soft bags,"
+           " food, plants, flowers, animals and other soft or natural shapes; \"manufactured\" for everything else.")
+
+
+def tr_kind_schema() -> dict:
+    schema = tr_schema()
+    body = schema["format"]["schema"]
+    body["required"] = [*body["required"], "kind"]
+    body["properties"]["kind"] = {"type": "string", "enum": ["manufactured", "soft_or_organic"]}
+    return schema
 
 DRAFT_GUARD = ("Keep the module compact and finish it: never type out long lists of coordinates, outlines or data "
                "(map or coastline outlines, contours, point clouds, glyph paths, pixel tables). Build such patterns "
@@ -526,33 +593,3 @@ export default function generate(THREE) {
   return root;
 }
 ```"""
-
-
-_SEARCH_FORMAT = REWRITE_PATCH[REWRITE_PATCH.index("<<<<<<< SEARCH"):REWRITE_PATCH.index("If most of the module has to change")]
-_LINES_FORMAT = """<<<<<<< LINES 120-134
-(how line 120 starts, at most 30 characters)
-(how line 134 starts, at most 30 characters)
-=======
-(the lines that replace lines 120 to 134)
->>>>>>> REPLACE
-Every line of the current module below starts with its number and a bar. The numbers are not part of the code: leave them
-out of the replacement lines. Both numbers are included in the range, and they always mean the module as printed here,
-whatever the other blocks do. For a single line write LINES 120 and one quoted start. Ranges must not overlap. Do not
-copy the old lines beyond the quoted starts. An empty replacement deletes the lines. To add code after line 120, replace
-line 120 with itself followed by the new lines. Keep the ranges tight: one block for each place that changes.
-"""
-REWRITE_LINES = REWRITE_PATCH.replace(_SEARCH_FORMAT, _LINES_FORMAT, 1)
-assert REWRITE_LINES != REWRITE_PATCH and "SEARCH" not in REWRITE_LINES
-
-
-FIRST_MODULE_ONLY = ("Essential patterns", "Complete example", "Failure codes")
-
-
-def edit_rules(instructions: str) -> str:
-    """The rules without the sections that only help to write a first module; an edit starts from a module that already runs."""
-    head, *sections = instructions.split("\n## ")
-    return "\n## ".join([head, *(part for part in sections if not part.startswith(FIRST_MODULE_ONLY))])
-
-
-def lines_instructions(instructions: str) -> str:
-    return edit_rules(patch_instructions(instructions)).replace("SEARCH/REPLACE edit blocks", "LINES/REPLACE edit blocks")

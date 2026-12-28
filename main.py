@@ -3,17 +3,31 @@ from __future__ import annotations
 import argparse
 import asyncio
 import os
-from collections.abc import Coroutine
+from collections.abc import Callable, Coroutine
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
 for _name in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
     os.environ.setdefault(_name, "1")
 
-from miner404.pipeline import run
-from miner404.versions import ACTIVE_PLAN
+from PIL import Image
+
+import miner404.picker
+import miner404.pipeline
+import miner404.versions
 
 __all__ = ["generate"]
+
+miner404.picker.loaded()
+LARGE = (miner404.versions.ABOVE_SIDE,) * 2
+SMALLER = miner404.pipeline.run, miner404.versions.ABOVE_PLANS[miner404.versions.BELOW]
+
+
+def writer_for(image: bytes) -> tuple[Callable[..., str | None], Any]:
+    if Image.open(BytesIO(image)).size == LARGE:
+        return miner404.pipeline.run, miner404.versions.plan_for(image)
+    return SMALLER
 
 
 class _Bridge:
@@ -33,7 +47,8 @@ class _Bridge:
 
 async def generate(image: bytes, seed: int, witness: Any) -> str | None:
     bridge = _Bridge(witness, asyncio.get_running_loop())
-    return await asyncio.to_thread(run, image, seed, bridge, bridge, ACTIVE_PLAN)
+    run, plan = writer_for(image)
+    return await asyncio.to_thread(run, image, seed, bridge, bridge, plan)
 
 
 async def main() -> None:

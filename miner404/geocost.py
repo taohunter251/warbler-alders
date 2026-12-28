@@ -1,20 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 from __future__ import annotations
 
 import threading
@@ -32,21 +15,17 @@ PUSHES = ("push", "unshift")
 
 @dataclass(frozen=True)
 class Cost:
-
     ms: float
     loops: tuple[tuple[str | None, int], ...]
 
 
 class _Shape(texcost.Walker):
-
-
     def __init__(self, src: str) -> None:
         super().__init__(src)
         self.src = src
         self.memo: dict[int, bool] = {}
 
     def loop_stmts(self, a: int, b: int):
-
         toks = self.toks
         for k in range(a, b):
             t, v, _ = toks[k]
@@ -90,8 +69,6 @@ class _Shape(texcost.Walker):
         return best
 
     def builds(self, a: int, b: int, depth: int) -> bool:
-
-
         if depth > CALL_DEPTH:
             return False
         toks = self.toks
@@ -134,8 +111,6 @@ def analyse(source: str) -> Cost:
 
 
 def geometry_work(source: str) -> Cost | None:
-
-
     out: list[Cost | None] = []
 
     def job() -> None:
