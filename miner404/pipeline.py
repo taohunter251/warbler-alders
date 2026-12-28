@@ -1983,13 +1983,11 @@ class Pipeline:
     def read_text(self, pool: ThreadPoolExecutor) -> str:
         content = [{"type": "input_text", "text": prompts.TR_USER}, self.target, *self.closeup]
         first = [{"type": "input_text", "text": prompts.TR_USER + prompts.TR_KIND}, self.target, *self.closeup]
-        plain = Image.open(io.BytesIO(self.image)).size == (1328, 1328)
-        self.organic = plain
         call = Call(TEXT_READ_ID, SOL, prompts.TR_SYSTEM, first, "high", 16384, text=prompts.tr_kind_schema())
         try:
             reply = self.run_stage(pool, [call])[0]
             found = json.loads(reply.output_text) if reply is not None else {"texts": []}
-            self.organic = plain or found.get("kind") == "soft_or_organic"
+            self.organic = found.get("kind") == "soft_or_organic"
             items = found["texts"]
         except (ValueError, TypeError, KeyError, AttributeError):
             return ""

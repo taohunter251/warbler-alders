@@ -392,6 +392,22 @@ ABOVE_PLANS['onesf'] = _with_close_passes(ABOVE_PLANS['ones'], *_CLOSE_LARGE)
 ABOVE_PLANS['one2f'] = _with_close_passes(_two_rounds(ABOVE_PLANS['ones']), *_CLOSE_LARGE)
 ABOVE_PLANS['lpkcf'] = _with_close_passes(_two_rounds(ABOVE_PLANS['lpkc']), *_CLOSE_SMALL)
 ABOVE_PLANS['one2c'] = _with_close_passes(_two_rounds(_always_strong(_seen_close(ABOVE_PLANS['one']))), *_CLOSE_SMALL)
+_LARGE_PARTS = (
+    ' Before writing code, name the three to five largest visible parts in the photo and in the current front views. For '
+    'each, compare its width and height relative to the whole object, its center relative to adjacent parts, its tilt, and '
+    "which part overlaps which. Identify the single largest mismatch in those relationships and fix that part's geometry or "
+    'position in this rewrite. Make the corrected relationship visible in the renders. Do not substitute tiny surface '
+    'details for this correction; do not move or rebuild parts whose layout already matches. Keep the existing colors, '
+    'materials, text, openings and pose unless the photo clearly requires a change.'
+)
+
+
+def _large_parts_first(plan: StagePlan) -> StagePlan:
+    draft, edit, *rest = plan.line_paths[0]
+    return _replace(plan, line_paths=((draft, _replace(edit, nudge=edit.nudge + _LARGE_PARTS), *rest), *plan.line_paths[1:]))
+
+
+ABOVE_PLANS['one2f'] = _large_parts_first(ABOVE_PLANS['one2f'])
 ABOVE, BELOW = 'one2f', 'one2c'
 _PLAN_ABOVE = ABOVE_PLANS[ABOVE]
 ACTIVE_PLAN = OTHER_PLANS[OTHER]
