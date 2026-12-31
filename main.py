@@ -14,19 +14,23 @@ for _name in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "NUM
 from PIL import Image
 
 import miner404.picker
-import miner404.pipeline
+from miner404.pipeline import run
 import miner404.versions
+from miner404 import compact_pipeline, compact_versions
 
 __all__ = ["generate"]
 
 miner404.picker.loaded()
 LARGE = (miner404.versions.ABOVE_SIDE,) * 2
-SMALLER = miner404.pipeline.run, miner404.versions.ABOVE_PLANS[miner404.versions.BELOW]
+SMALLER = run, miner404.versions.ABOVE_PLANS[miner404.versions.BELOW]
 
 
 def writer_for(image: bytes) -> tuple[Callable[..., str | None], Any]:
-    if Image.open(BytesIO(image)).size == LARGE:
-        return miner404.pipeline.run, miner404.versions.plan_for(image)
+    size = Image.open(BytesIO(image)).size
+    if size == (1024, 1024):
+        return compact_pipeline.run, compact_versions.ABOVE_PLANS[compact_versions.BELOW]
+    if size == LARGE:
+        return run, miner404.versions.plan_for(image)
     return SMALLER
 
 

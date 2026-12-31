@@ -29,6 +29,7 @@ class Rater:
     rate: Callable[[Views], float]
     exact: Callable[[str, Views, Views], float] | None = None
     left: Callable[[Views], float] = lambda views: math.inf
+    fits_pair: Callable[[Views, Views], bool] = lambda first, second: False
 
 
 def above(rater: Rater, kind: str, one: Views, other: Views, least: float) -> bool:

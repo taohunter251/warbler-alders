@@ -404,7 +404,7 @@ _LARGE_PARTS = (
 
 def _large_parts_first(plan: StagePlan) -> StagePlan:
     draft, edit, *rest = plan.line_paths[0]
-    return _replace(plan, line_paths=((draft, _replace(edit, nudge=edit.nudge + _LARGE_PARTS), *rest), *plan.line_paths[1:]))
+    return _replace(plan, line_paths=((draft, _replace(edit, if_off=_LARGE_PARTS), *rest), *plan.line_paths[1:]))
 
 
 ABOVE_PLANS['one2f'] = _large_parts_first(ABOVE_PLANS['one2f'])

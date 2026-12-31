@@ -298,8 +298,13 @@ def counted(photo: Shown, nets: int, score: Callable[[int, Views, list[Shown]], 
             spent[0] += price(views)
         return numbers[at, *views]
 
+    def fits_pair(first: Views, second: Views) -> bool:
+        need = sum(price(v) * sum((at, *v) not in numbers for at in range(nets))
+                   for v in (first, second))
+        return spent[0] + need <= WORK_LIMIT
+
     return Rater(lambda views: number(0, views), lambda views: sum(number(at, views) for at in range(nets)) / nets, exact,
-                 lambda views: (WORK_LIMIT - spent[0]) / price(views))
+                 lambda views: (WORK_LIMIT - spent[0]) / price(views), fits_pair)
 
 
 def rater(raw: bytes) -> Rater:
